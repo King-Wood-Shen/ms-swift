@@ -188,10 +188,22 @@ class SwiftRLHF(SwiftSft):
         super()._prepare_model_tokenizer()
 
     @classmethod
-    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None, model_role='policy',
+    def prepare_model(cls,
+                      args,
+                      model,
+                      *,
+                      template=None,
+                      train_dataset=None,
+                      task_type=None,
+                      model_role='policy',
                       adapter_sources=None):
         model = super().prepare_model(
-            args, model, template=template, train_dataset=train_dataset, task_type=task_type, model_role=model_role,
+            args,
+            model,
+            template=template,
+            train_dataset=train_dataset,
+            task_type=task_type,
+            model_role=model_role,
             adapter_sources=adapter_sources)
         if model_role == 'policy' and args.ref_adapters:
             if args.tuner_type in tuners_map:

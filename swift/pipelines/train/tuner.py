@@ -367,7 +367,14 @@ def _patch_modules_to_save_zero3():
 class TunerMixin:
 
     @classmethod
-    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None, model_role='policy',
+    def prepare_model(cls,
+                      args,
+                      model,
+                      *,
+                      template=None,
+                      train_dataset=None,
+                      task_type=None,
+                      model_role='policy',
                       adapter_sources=None):
         # transformers >= 4.45.0, apply liger in transformers https://github.com/huggingface/transformers/pull/32860
         # transformers < 4.45.0, apply liger in here

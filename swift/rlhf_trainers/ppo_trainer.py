@@ -88,7 +88,10 @@ class PPOTrainer(SwiftMixin, HFPPOTrainer):
         return {
             'format_version': 1,
             'trainable_names': sorted(name for name, p in parameters.items() if p.requires_grad),
-            'state': {name: state[name].detach().cpu().clone() for name in sorted(names)},
+            'state': {
+                name: state[name].detach().cpu().clone()
+                for name in sorted(names)
+            },
         }
 
     def _load_from_checkpoint(self, resume_from_checkpoint, model=None):
@@ -97,8 +100,7 @@ class PPOTrainer(SwiftMixin, HFPPOTrainer):
             raise ValueError('PPO checkpoint is incomplete: missing ppo_value_model.pt')
         saved = torch.load(path, map_location='cpu', weights_only=True)
         current = self._value_checkpoint_state()
-        if (saved.get('format_version') != 1
-                or saved.get('trainable_names') != current['trainable_names']
+        if (saved.get('format_version') != 1 or saved.get('trainable_names') != current['trainable_names']
                 or set(saved.get('state', {})) != set(current['state'])):
             raise ValueError('PPO value-model checkpoint does not match the trainable model')
         unwrapped_model = self.accelerator.unwrap_model(self.model)
