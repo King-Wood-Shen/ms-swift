@@ -367,12 +367,20 @@ def _patch_modules_to_save_zero3():
 class TunerMixin:
 
     @classmethod
-    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None):
+    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None, model_role='policy',
+                      adapter_sources=None):
         # transformers >= 4.45.0, apply liger in transformers https://github.com/huggingface/transformers/pull/32860
         # transformers < 4.45.0, apply liger in here
         if args.use_liger_kernel and 'use_liger_kernel' not in inspect.signature(TrainingArguments).parameters:
             # Apply liger
             apply_liger(args.model_type)
+
+        if model_role not in {'policy', 'value'}:
+            raise ValueError(f'Unknown trainable model role: {model_role}')
+        resume_checkpoint = args.resume_from_checkpoint if model_role == 'policy' else None
+        adapters = args.adapters if model_role == 'policy' else (args.reward_adapters or [])
+        if adapter_sources is not None:
+            adapters = adapter_sources
 
         if args.is_adapter:
             if args.tuner_backend != 'unsloth' and args.tuner_type not in tuners_map:
@@ -380,13 +388,13 @@ class TunerMixin:
                 # Unsloth prepares and loads lora outside this function when
                 # resume_from_checkpoint, so do not disable grad here
                 model.requires_grad_(False)
-            if args.resume_from_checkpoint or args.adapters:
+            if resume_checkpoint or adapters:
                 if args.tuner_type in tuners_map:
                     tuner: Tuner = tuners_map[args.tuner_type]
                 else:
                     tuner = Swift
-                assert not args.adapters or len(args.adapters) == 1, f'args.adapters: {args.adapters}'
-                model = tuner.from_pretrained(model, args.resume_from_checkpoint or args.adapters[0], is_trainable=True)
+                assert len(adapters) <= 1, f'{model_role} adapters: {adapters}'
+                model = tuner.from_pretrained(model, resume_checkpoint or adapters[0], is_trainable=True)
             else:
                 if args.tuner_type in tuners_map:
                     tuner: Tuner = tuners_map[args.tuner_type]

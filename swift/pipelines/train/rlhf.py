@@ -103,19 +103,29 @@ class SwiftRLHF(SwiftSft):
             adapters = args.teacher_adapters
         else:
             adapters = args.reward_adapters
-        model = prepare_adapter(args, model, adapters)
+        ppo_adapter_sources = None
+        if args.rlhf_type == 'ppo' and origin_key in {'ref', 'reward', 'value'}:
+            ppo_adapter_sources = tuple(
+                safe_snapshot_download(adapter, use_hf=args.use_hf, hub_token=args.hub_token)
+                for adapter in (adapters or []))
+            adapters = list(ppo_adapter_sources)
+        if origin_key != 'value':
+            model = prepare_adapter(args, model, adapters)
         if origin_key in {'ref', 'reward', 'teacher'}:
             if self.args.sequence_parallel_size > 1:
                 sequence_parallel.prepare(
                     self.args.sequence_parallel_size, model, processor, padding_free=args.padding_free)
             model.requires_grad_(False).eval()
         else:
-            model = self.prepare_model(args, model, task_type=task_type)
+            model = self.prepare_model(
+                args, model, task_type=task_type, model_role='value', adapter_sources=ppo_adapter_sources)
             logger.info(f'value_model: {model}')
             model_parameter_info = get_model_parameter_info(model)
             self.train_msg['value_model_parameter_info'] = model_parameter_info
             logger.info(f'value_model_parameter_info: {model_parameter_info}')
 
+        if ppo_adapter_sources:
+            object.__setattr__(model, '_swift_ppo_adapter_sources', ppo_adapter_sources)
         HfConfigFactory.set_config_attr(model.config, 'use_cache', False)
         return model, processor
 
@@ -178,9 +188,12 @@ class SwiftRLHF(SwiftSft):
         super()._prepare_model_tokenizer()
 
     @classmethod
-    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None):
-        model = super().prepare_model(args, model, template=template, train_dataset=train_dataset, task_type=task_type)
-        if args.ref_adapters:
+    def prepare_model(cls, args, model, *, template=None, train_dataset=None, task_type=None, model_role='policy',
+                      adapter_sources=None):
+        model = super().prepare_model(
+            args, model, template=template, train_dataset=train_dataset, task_type=task_type, model_role=model_role,
+            adapter_sources=adapter_sources)
+        if model_role == 'policy' and args.ref_adapters:
             if args.tuner_type in tuners_map:
                 tuner: Tuner = tuners_map[args.tuner_type]
             else:

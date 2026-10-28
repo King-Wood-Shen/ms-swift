@@ -1,5 +1,7 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
 import inspect
+import os
+import torch
 import trl
 from contextlib import contextmanager
 from packaging import version
@@ -68,9 +70,48 @@ class PPOTrainer(SwiftMixin, HFPPOTrainer):
     def create_loss_and_eval_metric(self, args):
         return {}
 
-    def train(self, *args, **kwargs):
-        # remove args that are not needed for the HFPPOTrainer
-        super().train()
+    def train(self, resume_from_checkpoint=None, **kwargs):
+        if kwargs:
+            raise TypeError(f'Unsupported PPO train arguments: {sorted(kwargs)}')
+        if resume_from_checkpoint and self.args.resume_only_model:
+            raise ValueError('PPO complete resume cannot use resume_only_model')
+        return super().train(resume_from_checkpoint=resume_from_checkpoint)
+
+    def _value_checkpoint_state(self):
+        value_model = self.accelerator.unwrap_model(self.model).value_model
+        parameters = dict(value_model.named_parameters())
+        state = value_model.state_dict()
+        # Frozen base weights are reconstructed from the bound reward model.
+        # Persist every trainable value weight and persistent buffer.
+        names = {name for name, parameter in parameters.items() if parameter.requires_grad}
+        names.update(name for name in state if name not in parameters)
+        return {
+            'format_version': 1,
+            'trainable_names': sorted(name for name, p in parameters.items() if p.requires_grad),
+            'state': {name: state[name].detach().cpu().clone() for name in sorted(names)},
+        }
+
+    def _load_from_checkpoint(self, resume_from_checkpoint, model=None):
+        path = os.path.join(resume_from_checkpoint, 'ppo_value_model.pt')
+        if not os.path.isfile(path):
+            raise ValueError('PPO checkpoint is incomplete: missing ppo_value_model.pt')
+        saved = torch.load(path, map_location='cpu', weights_only=True)
+        current = self._value_checkpoint_state()
+        if (saved.get('format_version') != 1
+                or saved.get('trainable_names') != current['trainable_names']
+                or set(saved.get('state', {})) != set(current['state'])):
+            raise ValueError('PPO value-model checkpoint does not match the trainable model')
+        unwrapped_model = self.accelerator.unwrap_model(self.model)
+        value_state = unwrapped_model.value_model.state_dict()
+        for name, value in saved['state'].items():
+            target = value_state[name]
+            if value.shape != target.shape or value.dtype != target.dtype:
+                raise ValueError(f'PPO value-model state shape/dtype mismatch: {name}')
+        # Use the existing HF policy loader, not the policy/value wrapper.
+        HfTrainer._load_from_checkpoint(self, resume_from_checkpoint, model=unwrapped_model.policy)
+        with torch.no_grad():
+            for name, value in saved['state'].items():
+                value_state[name].copy_(value.to(device=value_state[name].device))
 
     def _save_checkpoint(self, *args, **kwargs):
         kwargs.pop('metrics', None)
@@ -79,7 +120,13 @@ class PPOTrainer(SwiftMixin, HFPPOTrainer):
         try:
             # Unwrap model if needed
             self.model = self.accelerator.unwrap_model(self.model)
-            return super()._save_checkpoint(*args, **kwargs)
+            result = super()._save_checkpoint(*args, **kwargs)
+            if self.args.should_save and not self.args.save_only_model:
+                output_dir = self.state.last_model_checkpoint
+                path = os.path.join(output_dir, 'ppo_value_model.pt')
+                torch.save(self._value_checkpoint_state(), path + '.tmp')
+                os.replace(path + '.tmp', path)
+            return result
         finally:
             self.model = backup_model
 
@@ -91,9 +138,10 @@ class PPOTrainer(SwiftMixin, HFPPOTrainer):
         unwrapped_model = self.accelerator.unwrap_model(self.model)
         self.model = unwrapped_model.policy  # save only the policy
 
-        HfTrainer.save_model(self, output_dir, _internal_call)
-
-        self.model = backup_model
+        try:
+            HfTrainer.save_model(self, output_dir, _internal_call)
+        finally:
+            self.model = backup_model
 
     def _save(self, output_dir: Optional[str] = None, state_dict=None):
         if self.is_deepspeed_enabled:
