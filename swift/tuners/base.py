@@ -28,6 +28,43 @@ from .utils import SwiftConfig, SwiftOutput
 logger = get_logger()
 
 
+def _peft_config_for_checkpoint_targets(model: nn.Module, adapter_path: str):
+    """Use checkpoint LoRA leaves when a regex also selects their containers."""
+    config_path = os.path.join(adapter_path, CONFIG_NAME)
+    weights_path = os.path.join(adapter_path, SAFETENSORS_WEIGHTS_NAME)
+    if not os.path.isfile(config_path) or not os.path.isfile(weights_path):
+        return None
+    with open(config_path, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    pattern = data.get('target_modules')
+    if data.get('peft_type') != 'LORA' or not isinstance(pattern, str):
+        return None
+    named_modules = {name for name, _ in model.named_modules() if name}
+    matched = {name for name in named_modules if re.fullmatch(pattern, name)}
+    if not any(any(other.startswith(name + '.') for other in matched) for name in matched):
+        return None
+
+    from peft.mapping import PEFT_TYPE_TO_CONFIG_MAPPING
+    from safetensors import safe_open
+    targets = {}
+    with safe_open(weights_path, framework='pt', device='cpu') as f:
+        keys = list(f.keys())
+    for key in keys:
+        match = re.fullmatch(r'base_model\.model\.(.+)\.lora_([AB])\.weight', key)
+        if match is None:
+            return None  # Let PEFT report its ordinary unsupported target.
+        targets.setdefault(match.group(1), set()).add(match.group(2))
+    if not targets or any(pair != {'A', 'B'} for pair in targets.values()):
+        raise ValueError('LoRA checkpoint has incomplete A/B target weights')
+    if not targets.keys() <= matched or not targets.keys() <= named_modules:
+        raise ValueError('LoRA checkpoint targets disagree with the model/config')
+    peft_type = PeftConfig._get_peft_type(adapter_path)
+    config = PEFT_TYPE_TO_CONFIG_MAPPING[peft_type].from_pretrained(adapter_path)
+    config.target_modules = '^(?:' + '|'.join(re.escape(name) for name in sorted(targets)) + ')$'
+    logger.warning('LoRA target regex selected container modules; using %d checkpoint leaf targets.', len(targets))
+    return config
+
+
 class SwiftModel(nn.Module):
     """The Swift wrapper model.
 
@@ -895,13 +932,19 @@ class Swift:
                     _new_name = _adapter_name
                 import peft
                 if not isinstance(_model, peft.PeftModel):
+                    adapter_path = os.path.join(model_id, _adapter_name) if _adapter_name != 'default' \
+                        and os.path.exists(os.path.join(model_id, _adapter_name)) else model_id
+                    peft_kwargs = kwargs.copy()
+                    if 'config' not in peft_kwargs:
+                        peft_config = _peft_config_for_checkpoint_targets(_model, adapter_path)
+                        if peft_config is not None:
+                            peft_kwargs['config'] = peft_config
                     return PeftModel.from_pretrained(
                         _model,
-                        os.path.join(model_id, _adapter_name) if _adapter_name != 'default'
-                        and os.path.exists(os.path.join(model_id, _adapter_name)) else model_id,
+                        adapter_path,
                         revision=revision,
                         adapter_name=_new_name,
-                        **kwargs)
+                        **peft_kwargs)
                 else:
                     _model.load_adapter(
                         os.path.join(model_id, _adapter_name) if _adapter_name != 'default'
