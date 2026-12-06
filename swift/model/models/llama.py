@@ -247,6 +247,20 @@ register_model(
     ))
 
 
+# The official MiniMind template test selects this name explicitly. Keep its
+# Llama loader and template while leaving automatic Llama matching unchanged.
+register_model(
+    ModelMeta(
+        'minimind',
+        [ModelGroup([
+            Model('gongjy/MiniMind2', 'jingyaogong/MiniMind2'),
+            Model(None, 'jingyaogong/MiniMind2-Small'),
+        ], TemplateType.minimind, requires=['transformers>=4.57.1'])],
+        LlamaLoader,
+        model_arch=ModelArch.llama,
+    ))
+
+
 class Llama3_2VisionLoader(ModelLoader):
 
     def get_model(self, model_dir: str, *args, **kwargs) -> PreTrainedModel:
