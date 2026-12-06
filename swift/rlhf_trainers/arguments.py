@@ -1,5 +1,6 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
 import trl
+from math import gcd
 from dataclasses import dataclass
 from packaging import version
 from transformers.utils.versions import require_version
@@ -119,5 +120,12 @@ class GRPOConfig(GRPOArgumentsMixin, TrainArgumentsMixin, HfGRPOConfig):
 
         # https://github.com/modelscope/ms-swift/issues/3863
         self.dataloader_drop_last = True
+
+        # An implicit evaluation generation count must fit the evaluation
+        # batch. Keep explicit settings subject to the existing validation.
+        if self.num_generations_eval is None and self.eval_strategy != 'no':
+            global_eval_batch = self.per_device_eval_batch_size * self.world_size
+            if global_eval_batch % self.num_generations:
+                self.num_generations_eval = gcd(global_eval_batch, self.num_generations)
 
         self._init_generation_batch_params()
