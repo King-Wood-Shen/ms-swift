@@ -591,7 +591,9 @@ class MegatronWorker(CheckpointEngineMixin):
     ) -> 'TeacherOutput':
         """Collate per-sample TeacherOutputs into a batched one (driver-side).
 
-        For non-OPSD: each tensor is aligned to target_seq_len (pad or truncate).
+        For non-OPSD: the collated sequence is aligned to target_seq_len
+        (pad or truncate). In padding-free mode, concatenate raw sample lengths
+        before alignment.
         For OPSD: teacher keeps its own length (target_seq_len ignored).
         """
         from swift.rlhf_trainers.gkd_loss import TeacherOutput
@@ -605,12 +607,15 @@ class MegatronWorker(CheckpointEngineMixin):
             if not tensors:
                 continue
             pad_val = pad_vals.get(field, 0)
-            if effective_target is not None:
-                tensors = [MegatronWorker._align_seq_len(t, effective_target, pad_val) for t in tensors]
             if padding_free:
                 non_empty = [t for t in tensors if t.shape[0] > 0]
-                kwargs[field] = torch.cat(non_empty, dim=1).to(device)
+                value = torch.cat(non_empty, dim=1)
+                if effective_target is not None:
+                    value = MegatronWorker._align_seq_len(value, effective_target, pad_val)
+                kwargs[field] = value.to(device)
             else:
+                if effective_target is not None:
+                    tensors = [MegatronWorker._align_seq_len(t, effective_target, pad_val) for t in tensors]
                 kwargs[field] = torch.cat(tensors, dim=0).to(device)
         return TeacherOutput(**kwargs)
 
