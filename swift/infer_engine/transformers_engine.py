@@ -411,6 +411,7 @@ class TransformersEngine(InferEngine):
                     template_inputs) -> List[ChatCompletionResponse]:
         # bos_token TODO: encoder-decoder
         generate_kwargs = {'generation_config': generation_config, **inputs}
+        generate_kwargs.pop('dataset', None)  # dataset routing metadata is not a model input
         adapter_names = self._get_adapter_names(adapter_request)
         if adapter_names is not None:
             generate_kwargs['adapter_names'] = adapter_names
