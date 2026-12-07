@@ -1,5 +1,6 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
 
+import os
 import torch
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -392,10 +393,20 @@ def compute_sdar_loss(
 
     gated_kl = gate * kl_per_token
 
-    loss = _sdar_agg_loss(gated_kl, response_mask, loss_agg_mode)
+    # The Jittor compatibility backend does not reuse an identical mask
+    # reduction across these two consumers.  Share the token-mean denominator
+    # with the metrics below; keep the native Torch path unchanged.
+    jittor_token_mean = (loss_agg_mode == 'token-mean'
+                         and os.environ.get('JITTOR_TORCH_SHIM') == '1')
+    if jittor_token_mean:
+        mask_sum = response_mask.sum().clamp(min=1.0)
+        loss = (gated_kl * response_mask).sum() / mask_sum
+    else:
+        loss = _sdar_agg_loss(gated_kl, response_mask, loss_agg_mode)
 
     with torch.no_grad():
-        mask_sum = response_mask.sum().clamp(min=1)
+        if not jittor_token_mean:
+            mask_sum = response_mask.sum().clamp(min=1)
         gate_mean = (gate * response_mask).sum() / mask_sum
         gate_active = ((gate > 0.5).float() * response_mask).sum() / mask_sum
         gap_mean = (delta_t * response_mask).sum() / mask_sum
