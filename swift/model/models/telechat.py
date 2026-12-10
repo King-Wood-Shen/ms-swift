@@ -11,8 +11,8 @@ from ..register import ModelLoader, register_model
 
 class TeleChatLoader(ModelLoader):
 
-    def get_model(self, model_dir: str, config, processor, **kwargs) -> PreTrainedModel:
-        model = super().get_model(model_dir, config, processor, **kwargs)
+    def get_model(self, model_dir: str, config, processor, model_kwargs) -> PreTrainedModel:
+        model = super().get_model(model_dir, config, processor, model_kwargs)
         generation_config = GenerationConfig.from_pretrained(model_dir)
         for k in ['bos_token_id', 'eos_token_id', 'pad_token_id', 'user_token_id', 'bot_token_id']:
             setattr(processor, k, getattr(generation_config, k))
@@ -54,6 +54,7 @@ register_model(
                 Model('TeleAI/TeleChat2-35B-Nov', 'Tele-AI/TeleChat2-35B-Nov'),
             ]),
         ],
+        TeleChatLoader,
         template=TemplateType.telechat2,
         model_arch=ModelArch.telechat,
         architectures=['TeleChat2ForCausalLM'],
