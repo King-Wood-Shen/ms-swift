@@ -32,6 +32,7 @@ register_template(
         system_prefix=['<s><|System|>:{{SYSTEM}}\n']))
 
 register_template(ChatmlTemplateMeta(LLMTemplateType.internlm2, default_system=INTERNLM_SYSTEM))
+register_template(ChatmlTemplateMeta(LLMTemplateType.internlm3))
 
 register_template(ChatmlTemplateMeta(RMTemplateType.internlm2_reward, suffix=['<|im_end|>\n<|reward|>']))
 
