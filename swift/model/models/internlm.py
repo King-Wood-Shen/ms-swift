@@ -78,7 +78,7 @@ register_model(
                 Model('Shanghai_AI_Laboratory/internlm3-8b-instruct', 'internlm/internlm3-8b-instruct'),
             ]),
         ],
-        template=TemplateType.internlm2,
+        template=TemplateType.internlm3,
         requires=['transformers>=4.48'],
         architectures=['InternLM3ForCausalLM'],
         model_arch=ModelArch.llama,
