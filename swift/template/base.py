@@ -1201,6 +1201,14 @@ class Template(ProcessorMixin):
             kwargs['preserve_thinking'] = self._get_preserve_thinking(inputs)
         kwargs.update(self.chat_template_kwargs)
         kwargs.update(inputs.chat_template_kwargs)
+        if self.template_meta.template_type == 'deepseek_r1' and self.tokenizer.chat_template:
+            # The bundled Jinja template discards the thinking block from an
+            # assistant history turn. Keep its answer, but trim the separator
+            # left after </think> to match the Swift backend's history tokens.
+            old = "content.split('</think>')[-1]"
+            if old in self.tokenizer.chat_template:
+                kwargs['chat_template'] = self.tokenizer.chat_template.replace(
+                    old, "content.split('</think>')[-1].lstrip('\\n')")
         text = self.tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=add_generation_prompt, **kwargs)
         answer_len = 1 if self.is_training else 0
