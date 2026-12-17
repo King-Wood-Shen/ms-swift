@@ -1191,6 +1191,14 @@ class Template(ProcessorMixin):
             messages.insert(0, {'role': 'system', 'content': inputs.system})
         if messages[-1]['content'] is None:
             messages.pop()
+        if self.model_info.model_type == 'minicpm_chatml':
+            # Swift tokenizes historical assistant content as a separate
+            # context, which adds a word-boundary token after the role header.
+            messages = [
+                {**message, 'content': ' ' + message['content']}
+                if message['role'] == 'assistant' and isinstance(message['content'], str) else message
+                for message in messages
+            ]
         add_generation_prompt = messages[-1]['role'] != 'assistant'
         kwargs = {}
         if inputs.tools:
@@ -1203,6 +1211,11 @@ class Template(ProcessorMixin):
         kwargs.update(inputs.chat_template_kwargs)
         text = self.tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=add_generation_prompt, **kwargs)
+        # MiniCPM4's bundled chat_template omits <s> although its tokenizer
+        # enables add_bos_token. Match the BOS inserted by the Swift backend.
+        if self.model_info.model_type == 'minicpm_chatml' and self.tokenizer.bos_token and not text.startswith(
+                self.tokenizer.bos_token):
+            text = self.tokenizer.bos_token + text
         answer_len = 1 if self.is_training else 0
         return [text], [1.], answer_len
 
