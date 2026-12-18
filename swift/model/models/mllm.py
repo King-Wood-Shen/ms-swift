@@ -180,7 +180,7 @@ class MegrezOmniLoader(ModelLoader):
         return model
 
     def _get_model_processor(self, model_dir, config):
-        model, processor = super().get_processor(model_dir, config)
+        model, processor = super()._get_model_processor(model_dir, config)
         if model:
             processor = model._get_or_init_processor()
         return model, processor
