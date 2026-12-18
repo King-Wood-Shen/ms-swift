@@ -302,10 +302,12 @@ register_model(
 
 class KeyeVLLoader(ModelLoader):
 
-    def _update_attn_impl(self, config):
-        super()._update_attn_impl(config)
+    def get_model(self, model_dir: str, *args, **kwargs) -> PreTrainedModel:
+        model = super().get_model(model_dir, *args, **kwargs)
+        # Transformers 4.52 propagates the parent attention setting to subconfigs during loading.
         if self.attn_impl is None and os.getenv('KEYE_VISION_SDPA') == '1':
-            config.vision_config._attn_implementation = 'sdpa'
+            model.visual.config._attn_implementation = 'sdpa'
+        return model
 
     def get_processor(self, model_dir: str, config: PretrainedConfig) -> Processor:
         processor = super().get_processor(model_dir, config)
