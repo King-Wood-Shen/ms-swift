@@ -33,12 +33,12 @@ class YiVLLoader(ModelLoader):
     def get_processor(self, model_dir: str, config: PretrainedConfig) -> Processor:
         return AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True, use_fast=False)
 
-    def get_model(self, model_dir: str, config, processor, **kwargs) -> PreTrainedModel:
+    def get_model(self, model_dir: str, config, processor, model_kwargs) -> PreTrainedModel:
         from llava.model import LlavaLlamaForCausalLM
         from llava.model.constants import key_info
         key_info['model_path'] = model_dir
         self.auto_model_cls = self.auto_model_cls or LlavaLlamaForCausalLM
-        model = super().get_model(model_dir, config, processor, **kwargs)
+        model = super().get_model(model_dir, config, processor, model_kwargs)
         vision_tower = model.get_vision_tower()
         vision_tower.load_model()
         vision_tower.to(device=model.device, dtype=config.torch_dtype)
