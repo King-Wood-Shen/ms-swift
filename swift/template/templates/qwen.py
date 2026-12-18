@@ -352,6 +352,11 @@ class Qwen2VLTemplate(Template):
             video, video_kwargs = fetch_video(video_inputs, return_video_sample_fps=True, **kwargs)
             tokens = ['<|vision_start|><|video_pad|><|vision_end|>']
             if self.version == 'v2_5':
+                # Match processor defaults for pre-sampled videos when no timing was supplied.
+                if (get_env_args('QWEN25_VL_PROCESSOR_FPS', bool, False)
+                        and not {'fps', 'sample_fps', 'nframes'}.intersection(video_inputs)):
+                    from qwen_vl_utils import vision_process
+                    video_kwargs = vision_process.FPS
                 inputs.mm_processor_kwargs.setdefault('fps', []).append(video_kwargs)
             elif self.version == 'v3':
                 if self.mode != 'vllm':
