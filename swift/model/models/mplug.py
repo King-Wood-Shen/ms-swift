@@ -88,10 +88,11 @@ class MplugOwl3Loader(ModelLoader):
         hooks_with_kwargs = OrderedDict()
 
         def append_hooks(sub_module, inc_id=0):
-            for id, hook in sub_module._forward_hooks.items():
+            kwargs_hooks = getattr(sub_module, '_forward_hooks_with_kwargs', {})
+            for id, hook in getattr(sub_module, '_forward_hooks', {}).items():
                 all_hooks[inc_id] = hook
-                if id in sub_module._forward_hooks_with_kwargs:
-                    hooks_with_kwargs[inc_id] = sub_module._forward_hooks_with_kwargs[id]
+                if id in kwargs_hooks:
+                    hooks_with_kwargs[inc_id] = kwargs_hooks[id]
                 inc_id += 1
             return inc_id
 
