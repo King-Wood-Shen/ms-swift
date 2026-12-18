@@ -141,6 +141,11 @@ register_model(
 
 class DocOwl2Loader(ModelLoader):
 
+    def get_processor(self, model_dir: str, config: PretrainedConfig) -> Processor:
+        from transformers import AutoTokenizer
+        # init_processor wraps the text tokenizer with DocOwl2's own image processor.
+        return AutoTokenizer.from_pretrained(model_dir, trust_remote_code=self.default_trust_remote_code)
+
     def _get_model_processor(self, model_dir, config):
         model, tokenizer = super()._get_model_processor(model_dir, config)
         if model:
