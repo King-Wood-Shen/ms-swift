@@ -384,6 +384,17 @@ class GLM4_5VTemplate(GLM4vPackingTemplateMixin, GLM4_5Template):
     placeholder_tokens = ['<|image|>', '<|video|>']
     strip_newline = False
 
+    def _swift_encode(self, inputs: StdTemplateInputs):
+        # Glyph marks each user turn when thinking is disabled.
+        template = getattr(self.tokenizer, 'chat_template', None)
+        if (self.use_chat_template and not self._get_enable_thinking(inputs) and isinstance(template, str)
+                and 'endswith("/nothink")' in template):
+            for message in inputs.messages:
+                content = message.get('content')
+                if message['role'] == 'user' and isinstance(content, str) and not content.endswith('/nothink'):
+                    message['content'] = content + '/nothink'
+        return super()._swift_encode(inputs)
+
     def replace_tag(self, media_type: Literal['image', 'video', 'audio'], index: int,
                     inputs: StdTemplateInputs) -> List[Context]:
         if media_type == 'image':
