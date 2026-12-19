@@ -139,26 +139,32 @@ register_model(
         tags=['vision', 'video']))
 
 
-def _batch_docowl_vision(model, batch_size):
-    """Limit the vision encoder batch without splitting a document at the compressor."""
+def _batch_docowl_attention(attention, batch_size):
+    """Bound attention score memory while retaining full-batch projection arithmetic."""
     import torch
     from functools import wraps
 
-    original = model.encode_images
+    original = attention.forward
 
     @wraps(original)
-    def encode_images(images, patch_positions):
-        if model.training or torch.is_grad_enabled() or images.shape[0] <= batch_size:
-            return original(images, patch_positions)
-        core = model.get_model()
-        features = torch.cat([
-            core.vision_model(images[i:i + batch_size]).last_hidden_state
-            for i in range(0, images.shape[0], batch_size)
-        ], dim=0)
-        features = core.vision2text(encoder_hidden_states=features)
-        return core.hr_compressor(hidden_states=features, patch_positions=patch_positions)
+    def forward(hidden_states, head_mask=None, output_attentions=False):
+        batch, length, width = hidden_states.shape
+        if (attention.training or torch.is_grad_enabled() or batch <= batch_size
+                or head_mask is not None or output_attentions):
+            return original(hidden_states, head_mask=head_mask, output_attentions=output_attentions)
+        heads = attention.num_heads
+        qkv = attention.query_key_value(hidden_states).reshape(batch, length, heads, 3, width // heads)
+        contexts = []
+        for start in range(0, batch, batch_size):
+            q, k, v = qkv[start:start + batch_size].permute(3, 0, 2, 1, 4).unbind(0)
+            scores = torch.matmul(q, k.transpose(-1, -2)) * attention.scale
+            probs = attention.dropout(torch.softmax(scores, dim=-1))
+            contexts.append(torch.matmul(probs, v).permute(0, 2, 1, 3))
+            del scores, probs
+        context = torch.cat(contexts, dim=0).reshape(batch, length, width)
+        return attention.dense(context), None
 
-    model.encode_images = encode_images
+    attention.forward = forward
 
 
 class DocOwl2Loader(ModelLoader):
@@ -174,7 +180,8 @@ class DocOwl2Loader(ModelLoader):
             tokenizer = model.init_processor(tokenizer, basic_image_size=504, crop_anchors='grid_12')
             batch_size = int(os.getenv('DOCOWL2_VISION_BATCH_SIZE', '0'))
             if batch_size > 0:
-                _batch_docowl_vision(model, batch_size)
+                for layer in model.get_model().vision_model.encoder.layers:
+                    _batch_docowl_attention(layer.self_attn, batch_size)
         return model, tokenizer
 
 
