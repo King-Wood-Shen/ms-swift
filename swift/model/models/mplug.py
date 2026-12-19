@@ -139,6 +139,28 @@ register_model(
         tags=['vision', 'video']))
 
 
+def _batch_docowl_vision(model, batch_size):
+    """Limit the vision encoder batch without splitting a document at the compressor."""
+    import torch
+    from functools import wraps
+
+    original = model.encode_images
+
+    @wraps(original)
+    def encode_images(images, patch_positions):
+        if model.training or torch.is_grad_enabled() or images.shape[0] <= batch_size:
+            return original(images, patch_positions)
+        core = model.get_model()
+        features = torch.cat([
+            core.vision_model(images[i:i + batch_size]).last_hidden_state
+            for i in range(0, images.shape[0], batch_size)
+        ], dim=0)
+        features = core.vision2text(encoder_hidden_states=features)
+        return core.hr_compressor(hidden_states=features, patch_positions=patch_positions)
+
+    model.encode_images = encode_images
+
+
 class DocOwl2Loader(ModelLoader):
 
     def get_processor(self, model_dir: str, config: PretrainedConfig) -> Processor:
@@ -150,6 +172,9 @@ class DocOwl2Loader(ModelLoader):
         model, tokenizer = super()._get_model_processor(model_dir, config)
         if model:
             tokenizer = model.init_processor(tokenizer, basic_image_size=504, crop_anchors='grid_12')
+            batch_size = int(os.getenv('DOCOWL2_VISION_BATCH_SIZE', '0'))
+            if batch_size > 0:
+                _batch_docowl_vision(model, batch_size)
         return model, tokenizer
 
 
